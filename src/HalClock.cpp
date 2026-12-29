@@ -1,5 +1,7 @@
 #include "HalClock.h"
 
+#include "SimPosixCompat.h"
+
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -22,6 +24,13 @@ void HalClock::begin() {
 void HalClock::setTimezone(const char *posixTz) {
   setenv("TZ", posixTz && posixTz[0] != '\0' ? posixTz : "UTC0", 1);
   tzset();
+}
+
+bool HalClock::utcNow(time_t &out) const {
+  if (!_available)
+    return false;
+  out = std::time(nullptr);
+  return true;
 }
 
 bool HalClock::localTime(struct tm &out) const {

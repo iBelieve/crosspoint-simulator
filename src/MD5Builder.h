@@ -2,7 +2,8 @@
 
 #if defined(__APPLE__)
 #include "MD5Builder_mac.h"
-#elif defined(__linux__) || defined(__EMSCRIPTEN__)
+#elif defined(__linux__) || defined(_WIN32) || defined(__EMSCRIPTEN__)
+// Native Windows (MSYS2 UCRT64) uses the same OpenSSL path as Linux.
 #include "MD5Builder_linux.h"
 #else
 #error "Unsupported host OS for simulator MD5Builder"
