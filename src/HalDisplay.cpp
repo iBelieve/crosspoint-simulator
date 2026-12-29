@@ -513,9 +513,11 @@ void HalDisplay::waitRefreshComplete() {}
 
 bool HalDisplay::supportsAsyncRefresh() const { return false; }
 
-void HalDisplay::displayGrayBuffer(bool, void (*idleWork)(void*), void* ctx) {
-  if (idleWork) idleWork(ctx);
-  composeGrayscalePreview();
+// idleWork is optional by the HAL's contract. The reader draws the next page in
+// it and later copies the bitmap, which would leave the SCREEN lines without
+// that page's text, so skip it.
+void HalDisplay::displayGrayBuffer(bool turnOffScreen, void (*)(void*), void*) {
+  displayGrayBuffer(turnOffScreen);
 }
 
 void HalDisplay::displayWindow(int, int, int, int, bool) {
