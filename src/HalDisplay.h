@@ -3,6 +3,20 @@
 #include <BoardConfig.h>
 #include <EInkDisplay.h>
 
+// The firmware's HalDisplay.h owns these switches; keep the conditions in step.
+#ifndef CROSSPOINT_GRAY_UI
+#define CROSSPOINT_GRAY_UI 0 // needs the SDK's 16-level driver
+#endif
+#ifndef CROSSPOINT_UI_SCALE
+#define CROSSPOINT_UI_SCALE FREEINK_DEVICE_METALIO_EINK4_PLUS
+#endif
+#ifndef CROSSPOINT_HIRES_UI_ICONS
+#define CROSSPOINT_HIRES_UI_ICONS CROSSPOINT_UI_SCALE
+#endif
+#ifndef CROSSPOINT_GRAY16_TUNING
+#define CROSSPOINT_GRAY16_TUNING 0
+#endif
+
 class HalDisplay {
 public:
   using Controller = BoardConfig::DisplayController;
@@ -55,6 +69,9 @@ public:
   // Initialize the display hardware and driver
   void begin();
   void begin(bool seamless);
+
+  static constexpr float UI_SCALE =
+      CROSSPOINT_UI_SCALE ? BoardConfig::DEFAULT_DEVICE.uiScale : 1.0f;
 
   // Display dimensions
   static constexpr uint16_t DISPLAY_WIDTH = EInkDisplay::DISPLAY_WIDTH;
@@ -120,6 +137,8 @@ public:
   void copyGrayscaleLsbBuffers(const uint8_t *lsbBuffer);
   void copyGrayscaleMsbBuffers(const uint8_t *msbBuffer);
   void cleanupGrayscaleBuffers(const uint8_t *bwBuffer);
+  // SDL redraws whole frames, so there is no glass state to track.
+  void setGlassFrame(const uint8_t *) {}
 
   void displayGrayBuffer(bool turnOffScreen = false);
 
