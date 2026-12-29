@@ -3,6 +3,14 @@
 #include <cassert>
 #include <string>
 
+// Every request goes to the fixture server, and nothing is logged.
+sim_http_routes::Result sim_http_routes::respond(const std::string&, const char*,
+                                                 const std::map<std::string, std::string>&, int&,
+                                                 std::map<std::string, std::string>&, std::string&) {
+  return Result::NotHandled;
+}
+void sim_http_log::record(const Entry&) {}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
   const std::string base = argv[1];
@@ -91,6 +99,12 @@ int main(int argc, char **argv) {
   assert(session.begin(base + "/echo"));
   assert(session.sendRequest("PATCH", std::string("a=1")) == 200);
   assert(session.getString().s == "PATCH once= ua=Sim auth=no body=a=1");
+  // Binary bodies arrive whole, zero bytes and leading '@' included.
+  const std::string binary("@a\0b\nc", 6);
+  assert(session.begin(base + "/echo"));
+  assert(session.sendRequest("POST", reinterpret_cast<const uint8_t*>(binary.data()), binary.size(),
+                             [](const uint8_t*, size_t) { return true; }) == 200);
+  assert(session.getString().s == "POST once= ua=Sim auth=no body=" + binary);
   assert(session.begin(base + "/echo"));
   assert(session.sendRequest("DELETE", std::string()) == 200);
   assert(session.getString().s == "DELETE once= ua=Sim auth=no body=");

@@ -12,7 +12,7 @@ struct Entry {
   const std::string &url;
   const std::map<std::string, std::string> &headers;
   const std::string &basicAuth;
-  const char *body;
+  const std::string *body;
   int status;
   size_t responseBytes;
   int curlExitCode;

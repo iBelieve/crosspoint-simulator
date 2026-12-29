@@ -149,7 +149,7 @@ void record(const Entry &entry) {
                                   : entry.basicAuth.substr(colon + 1)));
   }
   line += ",\"request_bytes\":" +
-          std::to_string(entry.body ? std::strlen(entry.body) : 0) +
+          std::to_string(entry.body ? entry.body->size() : 0) +
           ",\"status\":" + std::to_string(entry.status) +
           ",\"response_bytes\":" + std::to_string(entry.responseBytes);
   if (entry.curlExitCode != 0)

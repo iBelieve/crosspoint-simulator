@@ -188,22 +188,47 @@ inline bool fetchFromMockRoot(const std::string& url, Response& out) {
   return false;
 }
 
+inline bool writeTempFile(const std::string& pattern, const std::string& data, std::string& path) {
+  std::vector<char> name(pattern.begin(), pattern.end());
+  name.push_back('\0');
+  const int fd = mkstemp(name.data());
+  if (fd < 0) return false;
+  path = name.data();
+  size_t done = 0;
+  while (done < data.size()) {
+    const auto count = write(fd, data.data() + done, static_cast<unsigned>(data.size() - done));
+    if (count <= 0) break;
+    done += static_cast<size_t>(count);
+  }
+  close(fd);
+  if (done == data.size()) return true;
+  unlink(path.c_str());
+  return false;
+}
+
 inline bool fetchWithCurl(const std::string& url, const char* method, const std::map<std::string, std::string>& headers,
-                          const std::string& basicAuth, const char* body, Response& out, bool followRedirects = true,
+                          const std::string& basicAuth, const std::string* body, Response& out, bool followRedirects = true,
                           const Timeouts& timeouts = {}) {
 #ifdef _WIN32
   // No /tmp on Windows: the template lives in %TEMP%.
   const char* tempDir = std::getenv("TEMP");
   const std::string tmpPattern = std::string(tempDir && tempDir[0] ? tempDir : ".") + "\\crosspoint-sim-http-XXXXXX";
+#else
+  const std::string tmpPattern = "/tmp/crosspoint-sim-http-XXXXXX";
+#endif
   std::vector<char> tmpBuffer(tmpPattern.begin(), tmpPattern.end());
   tmpBuffer.push_back('\0');
   char* tmpTemplate = tmpBuffer.data();
-#else
-  char tmpTemplate[] = "/tmp/crosspoint-sim-http-XXXXXX";
-#endif
   int fd = mkstemp(tmpTemplate);
   if (fd < 0) return false;
   close(fd);
+
+  // The body goes through a file: a command line cannot hold zero bytes.
+  std::string bodyPath;
+  if (body && !writeTempFile(tmpPattern, *body, bodyPath)) {
+    unlink(tmpTemplate);
+    return false;
+  }
 
   // curl has no read timeout; "under 1 byte/s for N seconds" is the closest.
   const unsigned long readSeconds = timeouts.readMs < 1000 ? 1 : (timeouts.readMs + 999) / 1000;
@@ -230,31 +255,12 @@ inline bool fetchWithCurl(const std::string& url, const char* method, const std:
     args.insert(args.end(), {"-H", header.first + ": " + header.second});
   }
   if (!basicAuth.empty()) args.insert(args.end(), {"-u", basicAuth});
-  std::string bodyPath;
-  if (body) {
-    std::vector<char> bodyTemplate(tmpPattern.begin(), tmpPattern.end());
-    bodyTemplate.push_back('\0');
-    const int bodyFd = mkstemp(bodyTemplate.data());
-    if (bodyFd < 0) {
-      unlink(tmpTemplate);
-      return false;
-    }
-    const size_t bodyLength = strlen(body);
-    const bool written = write(bodyFd, body, static_cast<unsigned>(bodyLength)) == static_cast<int>(bodyLength);
-    close(bodyFd);
-    bodyPath = bodyTemplate.data();
-    if (!written) {
-      unlink(bodyPath.c_str());
-      unlink(tmpTemplate);
-      return false;
-    }
-    args.insert(args.end(), {"--data-binary", "@" + sim_win32::narrowToUtf8(bodyPath)});
-  }
+  if (body) args.insert(args.end(), {"--data-binary", "@" + sim_win32::narrowToUtf8(bodyPath)});
   args.insert(args.end(), {"--url", url});
 
   const int rc = sim_win32::runCapture("curl", args, statusText);
-  if (!bodyPath.empty()) unlink(bodyPath.c_str());
   if (rc < 0) {
+    if (body) unlink(bodyPath.c_str());
     unlink(tmpTemplate);
     return false;
   }
@@ -278,11 +284,12 @@ inline bool fetchWithCurl(const std::string& url, const char* method, const std:
     cmd += " -H " + shellQuote(header.first + ": " + header.second);
   }
   if (!basicAuth.empty()) cmd += " -u " + shellQuote(basicAuth);
-  if (body) cmd += " --data-binary " + shellQuote(body);
+  if (body) cmd += " --data-binary " + shellQuote("@" + bodyPath);
   cmd += " " + shellQuote(url);
 
   FILE* pipe = popen(cmd.c_str(), "r");
   if (!pipe) {
+    if (body) unlink(bodyPath.c_str());
     unlink(tmpTemplate);
     return false;
   }
@@ -295,6 +302,7 @@ inline bool fetchWithCurl(const std::string& url, const char* method, const std:
   if (rc >= 0 && WIFEXITED(rc)) out.curlExitCode = WEXITSTATUS(rc);
 #endif
 
+  if (body) unlink(bodyPath.c_str());
   bool readOk = readFile(tmpTemplate, out.body);
   unlink(tmpTemplate);
   // --head writes the headers to the output file too; a HEAD response has no body.
@@ -330,7 +338,7 @@ inline bool fetchWithCurl(const std::string& url, const char* method, const std:
 }
 
 inline bool fetch(const std::string& url, const char* method, const std::map<std::string, std::string>& headers,
-                  const std::string& basicAuth, const char* body, Response& out, bool followRedirects = true,
+                  const std::string& basicAuth, const std::string* body, Response& out, bool followRedirects = true,
                   const Timeouts& timeouts = {}) {
   out = Response{};
   const auto started = std::chrono::steady_clock::now();
