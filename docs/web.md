@@ -59,8 +59,9 @@ Cross-Origin-Embedder-Policy: require-corp
   on it, copies them onto the card: an EPUB with
   `META-INF/crosspoint-bible.txt` goes to `/Bibles`, everything else to
   `/Books`. An existing file is replaced only after asking, by writing a
-  `.part` file and renaming it, so an open book keeps its old bytes until
-  reopened. Adding a file creates `/.crosspoint/library.dirty` so the
+  `.part` file and renaming it, as firmware uploads do. Close a book before
+  replacing it: the EPUB reader reopens the file by path for each chapter
+  it lays out, so an open book would mix the old and new files. Adding a file creates `/.crosspoint/library.dirty` so the
   firmware rebuilds its library index. A replaced book keeps any cache the
   firmware keys by path alone (XTC). The files stay in the browser's
   IndexedDB with the rest of the card; nothing is uploaded, and the page

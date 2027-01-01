@@ -271,8 +271,8 @@ var simReloading = false;           // simReload has started: no new adds
 var SIM_LIBRARY_DIRTY = '/.crosspoint/library.dirty';
 
 function simWriteFile(dest, bytes) {
-  // Write then rename, as firmware uploads do: a reader that has the old
-  // file open keeps reading the old bytes.
+  // Write then rename, as firmware uploads do: a file handle already open
+  // keeps the old bytes, but the EPUB reader reopens the book by path.
   FS.writeFile(dest + '.part', bytes);
   FS.rename(dest + '.part', dest);
   FS.mkdirTree(SIM_SD + '/.crosspoint');

@@ -161,7 +161,7 @@
     if (!Module.simAddFiles) { added.textContent = 'Wait for the simulator to start, then add the files again.'; return; }
     added.textContent = 'Adding…';
     Module.simAddFiles(files, function (path) {
-      return window.confirm(path + ' is already on the SD card. Replace it? Reopen it afterwards if it is open.');
+      return window.confirm(path + ' is already on the SD card. Replace it? Close it first if it is open.');
     }).then(function (r) {
       var parts = [];
       if (r.added.length) parts.push('Added ' + r.added.join(', ') + '.');
