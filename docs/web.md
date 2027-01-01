@@ -58,8 +58,13 @@ Cross-Origin-Embedder-Policy: require-corp
 - **Adding files.** "Add files to SD card" on the page, or dropping files
   on it, copies them onto the card: an EPUB with
   `META-INF/crosspoint-bible.txt` goes to `/Bibles`, everything else to
-  `/Books`. An existing file is replaced only after asking. The files stay in
-  the browser's IndexedDB with the rest of the card; nothing is uploaded.
+  `/Books`. An existing file is replaced only after asking, by writing a
+  `.part` file and renaming it, so an open book keeps its old bytes until
+  reopened. Adding a file creates `/.crosspoint/library.dirty` so the
+  firmware rebuilds its library index. A replaced book keeps any cache the
+  firmware keys by path alone (XTC). The files stay in the browser's
+  IndexedDB with the rest of the card; nothing is uploaded, and the page
+  says when a file could not be read or the card could not be saved.
 - **Seed files.** A `files.json` next to the page lists files, relative to
   the page, to copy onto the SD card when they are missing, for example
   `["books/sample.epub"]`.

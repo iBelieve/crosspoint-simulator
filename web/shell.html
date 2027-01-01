@@ -156,13 +156,18 @@
   var picker = document.getElementById('picker');
   function addFiles(files) {
     if (!files || !files.length) return;
+    // program.js loads async; before it runs there is no simAddFiles yet.
+    if (!Module.simAddFiles) { added.textContent = 'Wait for the simulator to start, then add the files again.'; return; }
     added.textContent = 'Adding…';
     Module.simAddFiles(files, function (path) {
-      return window.confirm(path + ' is already on the SD card. Replace it?');
-    }).then(function (list) {
-      added.textContent = list.length
-        ? 'Added ' + list.map(function (f) { return f.path; }).join(', ') + '. Reopen the file list to see them.'
-        : 'No files added.';
+      return window.confirm(path + ' is already on the SD card. Replace it? Reopen it afterwards if it is open.');
+    }).then(function (r) {
+      var parts = [];
+      if (r.added.length) parts.push('Added ' + r.added.join(', ') + '.');
+      if (r.failed.length) parts.push('Could not read ' + r.failed.join(', ') + '.');
+      if (!parts.length) parts.push('No files added.');
+      if (r.added.length && !r.kept) parts.push('They are not saved and will be gone after a reload.');
+      added.textContent = parts.join(' ');
     }).catch(function (err) {
       if (err && err.message === 'not-ready') { added.textContent = 'Wait for the simulator to start, then add the files again.'; return; }
       console.error('simulator: could not add files', err);
@@ -170,7 +175,11 @@
     });
   }
   document.getElementById('add').addEventListener('click', function () { picker.click(); });
-  picker.addEventListener('change', function () { addFiles(picker.files); picker.value = ''; });
+  picker.addEventListener('change', function () {
+    var files = Array.prototype.slice.call(picker.files);
+    picker.value = '';  // so picking the same file again fires change
+    addFiles(files);
+  });
   var hasFiles = function (e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') !== -1; };
   window.addEventListener('dragover', function (e) {
     if (!hasFiles(e)) return;

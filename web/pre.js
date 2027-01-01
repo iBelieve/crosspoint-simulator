@@ -118,6 +118,7 @@ function simSeedFiles() {
     });
 }
 
+// A waiter gets the save's error, if any.
 // Each save resolves the waiters that were queued before it started: their
 // writes are in its snapshot. Waiters queued during a save wait for the next
 // one, which then runs once, so a waiter is never delayed by more than that.
@@ -198,7 +199,7 @@ function simStartSave() {
     }
     simSavingNodes = [];
     if (simResetting) return;
-    waiters.forEach(function (done) { done(); });
+    waiters.forEach(function (done) { done(err); });
     if (simSaveAgain || simQueued.length) simStartSave();
   });
 }
@@ -251,32 +252,57 @@ function simIsBibleEpub(name, bytes) {
   return new TextDecoder('latin1').decode(bytes).indexOf(SIM_BIBLE_ENTRY) !== -1;
 }
 
+// The firmware rebuilds its library index when this file exists, as after a
+// web upload.
+var SIM_LIBRARY_DIRTY = '/.crosspoint/library.dirty';
+
+// Copies one File onto the card. Resolves to its card path, or null when the
+// user kept the existing file.
+function simAddFile(file, replace) {
+  var name = String(file.name).split(/[\\/]/).pop();
+  if (!name || name === '.' || name === '..') return Promise.reject(new Error('bad file name'));
+  return file.arrayBuffer().then(function (data) {
+    var bytes = new Uint8Array(data);
+    var folder = simIsBibleEpub(name, bytes) ? '/Bibles' : '/Books';
+    var path = folder + '/' + name;
+    var dest = SIM_SD + path;
+    if (FS.analyzePath(dest).exists && !(replace && replace(path))) return null;
+    FS.mkdirTree(SIM_SD + folder);
+    // Write then rename, as firmware uploads do: a reader that has the old
+    // file open keeps reading the old bytes.
+    FS.writeFile(dest + '.part', bytes);
+    FS.rename(dest + '.part', dest);
+    FS.mkdirTree(SIM_SD + '/.crosspoint');
+    FS.writeFile(SIM_SD + SIM_LIBRARY_DIRTY, '');
+    return path;
+  });
+}
+
 // Copies browser File objects onto the SD card, then saves it. Resolves to
-// [{ name, path }] for the files added. replace(path) is asked before an
-// existing file is overwritten; false skips that file.
+// { added: [path], failed: [name], kept }, where kept says the card was
+// saved. replace(path) is asked before an existing file is overwritten;
+// false skips that file.
 Module.simAddFiles = function (files, replace) {
   if (!simStarted || simResetting) return Promise.reject(new Error('not-ready'));
-  var added = [];
+  var result = { added: [], failed: [], kept: false };
   var next = Promise.resolve();
   Array.prototype.forEach.call(files, function (file) {
     next = next.then(function () {
-      var name = String(file.name).split(/[\\/]/).pop();
-      if (!name || name === '.' || name === '..') return null;
-      return file.arrayBuffer().then(function (data) {
-        var bytes = new Uint8Array(data);
-        var folder = simIsBibleEpub(name, bytes) ? '/Bibles' : '/Books';
-        var path = folder + '/' + name;
-        var dest = SIM_SD + path;
-        if (FS.analyzePath(dest).exists && !(replace && replace(path))) return;
-        FS.mkdirTree(SIM_SD + folder);
-        FS.writeFile(dest, bytes);
-        added.push({ name: name, path: path });
+      return simAddFile(file, replace).then(function (path) {
+        if (path) result.added.push(path);
+      }, function (err) {
+        // A folder or an unreadable file: skip it and add the rest.
+        console.error('simulator: could not add ' + file.name, err);
+        result.failed.push(String(file.name));
       });
     });
   });
   return next.then(function () {
     return new Promise(function (resolve) { simSave(resolve); });
-  }).then(function () { return added; });
+  }).then(function (err) {
+    result.kept = !err && simOwnsCard && simLoaded && !simResetting;
+    return result;
+  });
 };
 
 // Clears the saved SD card and reloads with a fresh one.
