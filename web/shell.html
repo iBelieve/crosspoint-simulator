@@ -55,6 +55,10 @@
   kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
   footer { color: var(--muted); font-size: 13px; text-align: center; }
   footer button { display: inline-block; min-height: 0; padding: 4px 8px; font-size: 13px; }
+  #files { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+  #files button { touch-action: auto; }
+  #added { color: var(--muted); font-size: 13px; }
+  body.dropping main { outline: 2px dashed var(--muted); outline-offset: -4px; border-radius: 12px; }
 </style>
 </head>
 <body>
@@ -79,6 +83,11 @@
       <button class="side right power" data-code="KeyP" aria-label="Power" title="Power (P)">⏻<small>P</small></button>
       <button class="side right next" data-code="ArrowDown" aria-label="Next page" title="Next page (↓)">▼<small>↓</small></button>
     </div>
+  </div>
+  <div id="files">
+    <button id="add" type="button">Add files to SD card</button>
+    <input id="picker" type="file" multiple hidden>
+    <span id="added" role="status">Or drop files on the page. Bible EPUBs go to /Bibles, other files to /books.</span>
   </div>
   <footer>
     Laid out like the X4 Classic; each key shows its keyboard key. Hold Power, or press <kbd>S</kbd>, to sleep.
@@ -140,6 +149,42 @@
   document.getElementById('reset').addEventListener('click', function () {
     if (!Module.simResetStorage) return;
     if (window.confirm('Erase the saved SD card (books, settings and progress) and start fresh?')) Module.simResetStorage();
+  });
+
+  // Files from the picker or dropped on the page go onto the SD card.
+  var added = document.getElementById('added');
+  var picker = document.getElementById('picker');
+  function addFiles(files) {
+    if (!files || !files.length) return;
+    added.textContent = 'Adding…';
+    Module.simAddFiles(files, function (path) {
+      return window.confirm(path + ' is already on the SD card. Replace it?');
+    }).then(function (list) {
+      added.textContent = list.length
+        ? 'Added ' + list.map(function (f) { return f.path; }).join(', ') + '. Reopen the file list to see them.'
+        : 'No files added.';
+    }).catch(function (err) {
+      if (err && err.message === 'not-ready') { added.textContent = 'Wait for the simulator to start, then add the files again.'; return; }
+      console.error('simulator: could not add files', err);
+      added.textContent = 'Could not add the files. See the browser console.';
+    });
+  }
+  document.getElementById('add').addEventListener('click', function () { picker.click(); });
+  picker.addEventListener('change', function () { addFiles(picker.files); picker.value = ''; });
+  var hasFiles = function (e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') !== -1; };
+  window.addEventListener('dragover', function (e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    document.body.classList.add('dropping');
+  });
+  window.addEventListener('dragleave', function (e) {
+    if (!e.relatedTarget) document.body.classList.remove('dropping');
+  });
+  window.addEventListener('drop', function (e) {
+    document.body.classList.remove('dropping');
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    addFiles(e.dataTransfer.files);
   });
 
   // build.json is written by the preview deploy: {"label": "...", "url": "..."}.

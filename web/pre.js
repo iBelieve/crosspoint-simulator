@@ -7,6 +7,8 @@
 //   tabs, and browsers without Web Locks, run on a copy that is not kept.
 // - files.json next to the page lists files to copy onto a fresh SD card, for
 //   example sample books: ["books/sample.epub", ...]. Existing files are kept.
+// - Module.simAddFiles copies files the user picks onto the SD card. They
+//   stay in this browser, like the rest of the card.
 
 var SIM_SD = '/fs_';
 var SIM_SAVE_MS = 1000;
@@ -20,6 +22,7 @@ var simOwnsCard = false;
 var simLoaded = false;
 var simSaveTimer = null;
 var simLockError = false;  // no Web Lock: refused or unsupported
+var simStarted = false;    // the SD card is loaded and the firmware runs
 
 // A lasting notice; Emscripten clears Module.setStatus after startup.
 function simStatus(text) {
@@ -208,6 +211,7 @@ function simWhenIdle(callback) {
 
 Module.postRun = Module.postRun || [];
 Module.postRun.push(function () {
+  simStarted = true;
   if (simLockError) simStatus('This browser does not allow saving here: changes are not saved.');
   else if (!simOwnsCard) simStatus('Open in another tab: changes in this tab are not saved.');
   else if (!simLoaded) simStatus('The saved SD card could not be loaded: changes are not saved.');
@@ -235,6 +239,44 @@ Module.simReload = function (powerWake, slideSwitch) {
   simSave(function () {
     location.replace(location.pathname + (query ? '?' + query : '') + location.hash);
   });
+};
+
+// The firmware's Bible reader opens EPUBs in /Bibles that hold this entry;
+// other files go to /books.
+var SIM_BIBLE_ENTRY = 'META-INF/crosspoint-bible.txt';
+
+function simIsBibleEpub(name, bytes) {
+  if (!/\.epub$/i.test(name)) return false;
+  // ZIP entry names are stored uncompressed; latin1 keeps one char per byte.
+  return new TextDecoder('latin1').decode(bytes).indexOf(SIM_BIBLE_ENTRY) !== -1;
+}
+
+// Copies browser File objects onto the SD card, then saves it. Resolves to
+// [{ name, path }] for the files added. replace(path) is asked before an
+// existing file is overwritten; false skips that file.
+Module.simAddFiles = function (files, replace) {
+  if (!simStarted || simResetting) return Promise.reject(new Error('not-ready'));
+  var added = [];
+  var next = Promise.resolve();
+  Array.prototype.forEach.call(files, function (file) {
+    next = next.then(function () {
+      var name = String(file.name).split(/[\\/]/).pop();
+      if (!name || name === '.' || name === '..') return null;
+      return file.arrayBuffer().then(function (data) {
+        var bytes = new Uint8Array(data);
+        var folder = simIsBibleEpub(name, bytes) ? '/Bibles' : '/books';
+        var path = folder + '/' + name;
+        var dest = SIM_SD + path;
+        if (FS.analyzePath(dest).exists && !(replace && replace(path))) return;
+        FS.mkdirTree(SIM_SD + folder);
+        FS.writeFile(dest, bytes);
+        added.push({ name: name, path: path });
+      });
+    });
+  });
+  return next.then(function () {
+    return new Promise(function (resolve) { simSave(resolve); });
+  }).then(function () { return added; });
 };
 
 // Clears the saved SD card and reloads with a fresh one.

@@ -55,6 +55,11 @@ Cross-Origin-Embedder-Policy: require-corp
   left side, Power and Down on the right side. Each sends the same key event
   as the keyboard. Profiles with other keys
   (Home, a slide switch) need the keyboard for those.
+- **Adding files.** "Add files to SD card" on the page, or dropping files
+  on it, copies them onto the card: an EPUB with
+  `META-INF/crosspoint-bible.txt` goes to `/Bibles`, everything else to
+  `/books`. An existing file is replaced only after asking. The files stay in
+  the browser's IndexedDB with the rest of the card; nothing is uploaded.
 - **Seed files.** A `files.json` next to the page lists files, relative to
   the page, to copy onto the SD card when they are missing, for example
   `["books/sample.epub"]`.
