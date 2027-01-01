@@ -263,8 +263,18 @@ var simReloading = false;           // simReload has started: no new adds
 // web upload.
 var SIM_LIBRARY_DIRTY = '/.crosspoint/library.dirty';
 
-// Copies one File onto the card. Resolves to { path, isNew }, or null when
-// the user kept the existing file.
+function simWriteFile(dest, bytes) {
+  // Write then rename, as firmware uploads do: a reader that has the old
+  // file open keeps reading the old bytes.
+  FS.writeFile(dest + '.part', bytes);
+  FS.rename(dest + '.part', dest);
+  FS.mkdirTree(SIM_SD + '/.crosspoint');
+  FS.writeFile(SIM_SD + SIM_LIBRARY_DIRTY, '');
+}
+
+// Copies one File onto the card. Resolves to { path, old }, where old holds
+// the replaced file's bytes (null for a new file), or to null when the user
+// kept the existing file.
 function simAddFile(file, replace) {
   var name = String(file.name).split(/[\\/]/).pop();
   if (!name || name === '.' || name === '..') return Promise.reject(new Error('bad file name'));
@@ -275,14 +285,10 @@ function simAddFile(file, replace) {
     var dest = SIM_SD + path;
     var exists = FS.analyzePath(dest).exists;
     if (exists && !(replace && replace(path))) return null;
+    var old = exists ? FS.readFile(dest) : null;
     FS.mkdirTree(SIM_SD + folder);
-    // Write then rename, as firmware uploads do: a reader that has the old
-    // file open keeps reading the old bytes.
-    FS.writeFile(dest + '.part', bytes);
-    FS.rename(dest + '.part', dest);
-    FS.mkdirTree(SIM_SD + '/.crosspoint');
-    FS.writeFile(SIM_SD + SIM_LIBRARY_DIRTY, '');
-    return { path: path, isNew: !exists };
+    simWriteFile(dest, bytes);
+    return { path: path, old: old };
   });
 }
 
@@ -290,17 +296,22 @@ function simAddFile(file, replace) {
 // { added: [path], failed: [name], kept }, where kept says the card was
 // saved. replace(path) is asked before an existing file is overwritten;
 // false skips that file.
+// IndexedDB refused the save for space: the transaction was not committed.
+function simIsQuotaError(err) {
+  return !!err && (err.name === 'QuotaExceededError' || err.name === 'AbortError');
+}
+
 Module.simAddFiles = function (files, replace) {
   if (!simStarted || simResetting || simReloading) return Promise.reject(new Error('not-ready'));
   var result = { added: [], failed: [], kept: false };
-  var created = [];  // new files, removed again if the card cannot hold them
+  var changes = [];  // undone if the card cannot hold them
   var next = simAdding;
   Array.prototype.forEach.call(files, function (file) {
     next = next.then(function () {
-      return simAddFile(file, replace).then(function (added) {
-        if (!added) return;
-        result.added.push(added.path);
-        if (added.isNew) created.push(added.path);
+      return simAddFile(file, replace).then(function (change) {
+        if (!change) return;
+        result.added.push(change.path);
+        changes.push(change);
       }, function (err) {
         // A folder or an unreadable file: skip it and add the rest.
         console.error('simulator: could not add ' + file.name, err);
@@ -311,15 +322,24 @@ Module.simAddFiles = function (files, replace) {
   var save = function () { return new Promise(function (resolve) { simSave(resolve); }); };
   var done = next.then(save).then(function (err) {
     result.kept = !err && simOwnsCard && simLoaded && !simResetting;
-    if (!err || !created.length) return result;
-    // Usually a full quota. IDBFS saves in one transaction, so a file that
-    // does not fit would block every later save: take the new ones out.
-    created.forEach(function (path) {
-      try { FS.unlink(SIM_SD + path); } catch (e) { /* already gone */ }
+    // Other errors leave the transaction committed; the timer saves again.
+    if (!simIsQuotaError(err) || !changes.length) return result;
+    // IDBFS saves in one transaction, so a file that does not fit would
+    // block every later save: put the card back as it was.
+    changes.forEach(function (change) {
+      var dest = SIM_SD + change.path;
+      try {
+        if (change.old) simWriteFile(dest, change.old);
+        else FS.unlink(dest);
+      } catch (e) {
+        console.error('simulator: could not undo ' + change.path, e);
+      }
     });
+    FS.writeFile(SIM_SD + SIM_LIBRARY_DIRTY, '');  // the Library may list them
+    result.undone = result.added;
+    result.added = [];
     return save().then(function (again) {
       if (again) simStatus('The SD card can no longer be saved: changes are not kept.');
-      result.removed = created;
       return result;
     });
   });

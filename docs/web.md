@@ -65,9 +65,9 @@ Cross-Origin-Embedder-Policy: require-corp
   firmware keys by path alone (XTC). The files stay in the browser's
   IndexedDB with the rest of the card; nothing is uploaded, and the page
   says when a file could not be read or the card could not be saved. When
-  the save after an add fails (usually a full storage quota), the new files
-  are removed again, because IDBFS saves in one transaction and a file that
-  does not fit would block every later save. A wake reload waits for an add
+  IndexedDB refuses the save after an add for space, the add is undone (new
+  files removed, replaced ones restored), because IDBFS saves in one
+  transaction and a file that does not fit would block every later save. A wake reload waits for an add
   in progress. The firmware clears `library.dirty` only when a rebuild ends,
   so a book added during a rebuild can miss the Library until the next change.
 - **Seed files.** A `files.json` next to the page lists files, relative to

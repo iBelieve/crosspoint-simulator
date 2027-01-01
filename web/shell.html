@@ -165,8 +165,8 @@
       var parts = [];
       if (r.added.length) parts.push('Added ' + r.added.join(', ') + '.');
       if (r.failed.length) parts.push('Could not read ' + r.failed.join(', ') + '.');
+      if (r.undone) parts.push('The browser has no room for ' + r.undone.join(', ') + ', so the SD card was left as it was.');
       if (!parts.length) parts.push('No files added.');
-      if (r.removed && r.removed.length) parts.push('The browser could not store them, so ' + r.removed.join(', ') + ' were removed again.');
       else if (r.added.length && !r.kept) parts.push('They are not saved and will be gone after a reload.');
       added.textContent = parts.join(' ');
     }).catch(function (err) {
