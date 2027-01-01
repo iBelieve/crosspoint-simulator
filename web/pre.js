@@ -279,9 +279,9 @@ function simWriteFile(dest, bytes) {
   FS.writeFile(SIM_SD + SIM_LIBRARY_DIRTY, '');
 }
 
-// Copies one File onto the card. Resolves to { path, old, mtime }, where old
-// holds the replaced file's bytes (null for a new file) and mtime its time,
-// or to null when the user kept the existing file.
+// Copies one File onto the card. Resolves to { path, old, mtime, dirty },
+// where old holds the replaced file's bytes (null for a new file) and mtime
+// and dirty its save state, or to null when the user kept the existing file.
 function simAddFile(file, replace) {
   var name = String(file.name).split(/[\\/]/).pop();
   if (!name || name === '.' || name === '..') return Promise.reject(new Error('bad file name'));
@@ -294,9 +294,10 @@ function simAddFile(file, replace) {
     if (exists && !(replace && replace(path))) return null;
     var old = exists ? FS.readFile(dest) : null;
     var mtime = exists ? FS.stat(dest).mtime.getTime() : 0;
+    var dirty = exists && !!FS.lookupPath(dest).node.simDirty;
     FS.mkdirTree(SIM_SD + folder);
     simWriteFile(dest, bytes);
-    return { path: path, old: old, mtime: mtime };
+    return { path: path, old: old, mtime: mtime, dirty: dirty };
   });
 }
 
@@ -342,6 +343,8 @@ Module.simAddFiles = function (files, replace) {
           simWriteFile(dest, change.old);
           // The firmware keys book caches, reading progress included, by mtime.
           FS.utime(dest, change.mtime, change.mtime);
+          // The aborted save left the saved copy as it was: don't write it again.
+          FS.lookupPath(dest).node.simDirty = change.dirty;
         } else {
           FS.unlink(dest);
         }

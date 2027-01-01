@@ -147,6 +147,7 @@
     window.addEventListener('blur', function () { if (pointer !== null) release(); });
   });
   document.getElementById('reset').addEventListener('click', function () {
+    this.blur();
     if (!Module.simResetStorage) return;
     if (window.confirm('Erase the saved SD card (books, settings and progress) and start fresh?')) Module.simResetStorage();
   });
@@ -175,7 +176,8 @@
       added.textContent = 'Could not add the files. See the browser console.';
     });
   }
-  document.getElementById('add').addEventListener('click', function () { picker.click(); });
+  // Drop focus after a click, or Enter (Confirm) would press the button again.
+  document.getElementById('add').addEventListener('click', function () { this.blur(); picker.click(); });
   picker.addEventListener('change', function () {
     var files = Array.prototype.slice.call(picker.files);
     picker.value = '';  // so picking the same file again fires change
