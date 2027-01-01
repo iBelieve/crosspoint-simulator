@@ -237,8 +237,12 @@ Module.simReload = function (powerWake, slideSwitch) {
     if (after !== null) params.set(key, after);
   });
   var query = params.toString();
-  simSave(function () {
-    location.replace(location.pathname + (query ? '?' + query : '') + location.hash);
+  // Finish an add in progress first, so its files are in the last save.
+  simReloading = true;
+  simAdding.then(function () {
+    simSave(function () {
+      location.replace(location.pathname + (query ? '?' + query : '') + location.hash);
+    });
   });
 };
 
@@ -252,12 +256,15 @@ function simIsBibleEpub(name, bytes) {
   return new TextDecoder('latin1').decode(bytes).indexOf(SIM_BIBLE_ENTRY) !== -1;
 }
 
+var simAdding = Promise.resolve();  // the add in progress, if any
+var simReloading = false;           // simReload has started: no new adds
+
 // The firmware rebuilds its library index when this file exists, as after a
 // web upload.
 var SIM_LIBRARY_DIRTY = '/.crosspoint/library.dirty';
 
-// Copies one File onto the card. Resolves to its card path, or null when the
-// user kept the existing file.
+// Copies one File onto the card. Resolves to { path, isNew }, or null when
+// the user kept the existing file.
 function simAddFile(file, replace) {
   var name = String(file.name).split(/[\\/]/).pop();
   if (!name || name === '.' || name === '..') return Promise.reject(new Error('bad file name'));
@@ -266,7 +273,8 @@ function simAddFile(file, replace) {
     var folder = simIsBibleEpub(name, bytes) ? '/Bibles' : '/Books';
     var path = folder + '/' + name;
     var dest = SIM_SD + path;
-    if (FS.analyzePath(dest).exists && !(replace && replace(path))) return null;
+    var exists = FS.analyzePath(dest).exists;
+    if (exists && !(replace && replace(path))) return null;
     FS.mkdirTree(SIM_SD + folder);
     // Write then rename, as firmware uploads do: a reader that has the old
     // file open keeps reading the old bytes.
@@ -274,7 +282,7 @@ function simAddFile(file, replace) {
     FS.rename(dest + '.part', dest);
     FS.mkdirTree(SIM_SD + '/.crosspoint');
     FS.writeFile(SIM_SD + SIM_LIBRARY_DIRTY, '');
-    return path;
+    return { path: path, isNew: !exists };
   });
 }
 
@@ -283,13 +291,16 @@ function simAddFile(file, replace) {
 // saved. replace(path) is asked before an existing file is overwritten;
 // false skips that file.
 Module.simAddFiles = function (files, replace) {
-  if (!simStarted || simResetting) return Promise.reject(new Error('not-ready'));
+  if (!simStarted || simResetting || simReloading) return Promise.reject(new Error('not-ready'));
   var result = { added: [], failed: [], kept: false };
-  var next = Promise.resolve();
+  var created = [];  // new files, removed again if the card cannot hold them
+  var next = simAdding;
   Array.prototype.forEach.call(files, function (file) {
     next = next.then(function () {
-      return simAddFile(file, replace).then(function (path) {
-        if (path) result.added.push(path);
+      return simAddFile(file, replace).then(function (added) {
+        if (!added) return;
+        result.added.push(added.path);
+        if (added.isNew) created.push(added.path);
       }, function (err) {
         // A folder or an unreadable file: skip it and add the rest.
         console.error('simulator: could not add ' + file.name, err);
@@ -297,12 +308,23 @@ Module.simAddFiles = function (files, replace) {
       });
     });
   });
-  return next.then(function () {
-    return new Promise(function (resolve) { simSave(resolve); });
-  }).then(function (err) {
+  var save = function () { return new Promise(function (resolve) { simSave(resolve); }); };
+  var done = next.then(save).then(function (err) {
     result.kept = !err && simOwnsCard && simLoaded && !simResetting;
-    return result;
+    if (!err || !created.length) return result;
+    // Usually a full quota. IDBFS saves in one transaction, so a file that
+    // does not fit would block every later save: take the new ones out.
+    created.forEach(function (path) {
+      try { FS.unlink(SIM_SD + path); } catch (e) { /* already gone */ }
+    });
+    return save().then(function (again) {
+      if (again) simStatus('The SD card can no longer be saved: changes are not kept.');
+      result.removed = created;
+      return result;
+    });
   });
+  simAdding = done.catch(function () {});
+  return done;
 };
 
 // Clears the saved SD card and reloads with a fresh one.

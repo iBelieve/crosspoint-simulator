@@ -166,7 +166,8 @@
       if (r.added.length) parts.push('Added ' + r.added.join(', ') + '.');
       if (r.failed.length) parts.push('Could not read ' + r.failed.join(', ') + '.');
       if (!parts.length) parts.push('No files added.');
-      if (r.added.length && !r.kept) parts.push('They are not saved and will be gone after a reload.');
+      if (r.removed && r.removed.length) parts.push('The browser could not store them, so ' + r.removed.join(', ') + ' were removed again.');
+      else if (r.added.length && !r.kept) parts.push('They are not saved and will be gone after a reload.');
       added.textContent = parts.join(' ');
     }).catch(function (err) {
       if (err && err.message === 'not-ready') { added.textContent = 'Wait for the simulator to start, then add the files again.'; return; }
