@@ -77,13 +77,14 @@ class HTTPClient {
   }
 
   int GET() { return perform("GET", nullptr); }
-  int POST() { return perform("POST", ""); }
-  int POST(const char* body) { return perform("POST", body ? body : ""); }
-  int PUT(const char* body) { return perform("PUT", body ? body : ""); }
-  int PUT(const String& body) { return perform("PUT", body.c_str()); }
+  int POST() { return POST(""); }
+  int POST(const char* body) { return POST(String(body)); }
+  int PUT(const char* body) { return PUT(String(body)); }
+  int POST(const String& body) { return perform("POST", &body.s); }
+  int PUT(const String& body) { return perform("PUT", &body.s); }
   // Any method; an empty payload sends no body.
   int sendRequest(const char* type, const String& payload) {
-    return perform(type ? type : "GET", payload.isEmpty() ? nullptr : payload.c_str());
+    return perform(type ? type : "GET", payload.isEmpty() ? nullptr : &payload.s);
   }
 
   String getString() { return responseBody_; }
@@ -190,7 +191,7 @@ class HTTPClient {
   std::map<std::string, std::string> responseHeaders_;
   std::map<std::string, std::string> combinedHeaders_;
 
-  int perform(const char* method, const char* body) {
+  int perform(const char* method, const std::string* body) {
     if (url_.empty()) return 0;
 
     sim_http_fetch::Response response;

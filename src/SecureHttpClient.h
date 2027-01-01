@@ -72,7 +72,7 @@ class SecureHttpClient {
   void setReuse(bool reuse) { http_.setReuse(reuse); }
 
   int GET() { return http_.GET(); }
-  int POST(const String& payload) { return http_.POST(payload.c_str()); }
+  int POST(const String& payload) { return http_.POST(payload); }
   int sendRequest(const char* method, const String& payload) { return http_.sendRequest(method, payload); }
   int sendRequest(const char* method, const std::string& payload) { return sendRequest(method, String(payload)); }
 

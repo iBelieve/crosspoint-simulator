@@ -85,7 +85,7 @@ def main():
                 server.shutdown()
                 thread.join()
     print("PASS HTTP status, headers, lengths, redirects, origin scoping, cancellation, timeouts, "
-          "per-request headers, methods")
+          "per-request headers, methods, binary bodies")
 
 
 if __name__ == "__main__":
