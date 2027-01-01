@@ -242,7 +242,7 @@ Module.simReload = function (powerWake, slideSwitch) {
 };
 
 // The firmware's Bible reader opens EPUBs in /Bibles that hold this entry;
-// other files go to /books.
+// other files go to /Books.
 var SIM_BIBLE_ENTRY = 'META-INF/crosspoint-bible.txt';
 
 function simIsBibleEpub(name, bytes) {
@@ -264,7 +264,7 @@ Module.simAddFiles = function (files, replace) {
       if (!name || name === '.' || name === '..') return null;
       return file.arrayBuffer().then(function (data) {
         var bytes = new Uint8Array(data);
-        var folder = simIsBibleEpub(name, bytes) ? '/Bibles' : '/books';
+        var folder = simIsBibleEpub(name, bytes) ? '/Bibles' : '/Books';
         var path = folder + '/' + name;
         var dest = SIM_SD + path;
         if (FS.analyzePath(dest).exists && !(replace && replace(path))) return;
