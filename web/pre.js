@@ -250,10 +250,17 @@ Module.simReload = function (powerWake, slideSwitch) {
 // other files go to /Books.
 var SIM_BIBLE_ENTRY = 'META-INF/crosspoint-bible.txt';
 
+// ZIP entry names are stored uncompressed, so search the raw bytes.
 function simIsBibleEpub(name, bytes) {
   if (!/\.epub$/i.test(name)) return false;
-  // ZIP entry names are stored uncompressed; latin1 keeps one char per byte.
-  return new TextDecoder('latin1').decode(bytes).indexOf(SIM_BIBLE_ENTRY) !== -1;
+  var needle = new TextEncoder().encode(SIM_BIBLE_ENTRY);
+  var first = needle[0];
+  for (var i = bytes.indexOf(first); i !== -1 && i <= bytes.length - needle.length; i = bytes.indexOf(first, i + 1)) {
+    var j = 1;
+    while (j < needle.length && bytes[i + j] === needle[j]) j++;
+    if (j === needle.length) return true;
+  }
+  return false;
 }
 
 var simAdding = Promise.resolve();  // the add in progress, if any
@@ -272,9 +279,9 @@ function simWriteFile(dest, bytes) {
   FS.writeFile(SIM_SD + SIM_LIBRARY_DIRTY, '');
 }
 
-// Copies one File onto the card. Resolves to { path, old }, where old holds
-// the replaced file's bytes (null for a new file), or to null when the user
-// kept the existing file.
+// Copies one File onto the card. Resolves to { path, old, mtime }, where old
+// holds the replaced file's bytes (null for a new file) and mtime its time,
+// or to null when the user kept the existing file.
 function simAddFile(file, replace) {
   var name = String(file.name).split(/[\\/]/).pop();
   if (!name || name === '.' || name === '..') return Promise.reject(new Error('bad file name'));
@@ -286,9 +293,10 @@ function simAddFile(file, replace) {
     var exists = FS.analyzePath(dest).exists;
     if (exists && !(replace && replace(path))) return null;
     var old = exists ? FS.readFile(dest) : null;
+    var mtime = exists ? FS.stat(dest).mtime.getTime() : 0;
     FS.mkdirTree(SIM_SD + folder);
     simWriteFile(dest, bytes);
-    return { path: path, old: old };
+    return { path: path, old: old, mtime: mtime };
   });
 }
 
@@ -310,7 +318,7 @@ Module.simAddFiles = function (files, replace) {
     next = next.then(function () {
       return simAddFile(file, replace).then(function (change) {
         if (!change) return;
-        result.added.push(change.path);
+        if (result.added.indexOf(change.path) === -1) result.added.push(change.path);
         changes.push(change);
       }, function (err) {
         // A folder or an unreadable file: skip it and add the rest.
@@ -326,11 +334,17 @@ Module.simAddFiles = function (files, replace) {
     if (!simIsQuotaError(err) || !changes.length) return result;
     // IDBFS saves in one transaction, so a file that does not fit would
     // block every later save: put the card back as it was.
-    changes.forEach(function (change) {
+    // Newest first: one add can write the same path twice.
+    changes.slice().reverse().forEach(function (change) {
       var dest = SIM_SD + change.path;
       try {
-        if (change.old) simWriteFile(dest, change.old);
-        else FS.unlink(dest);
+        if (change.old) {
+          simWriteFile(dest, change.old);
+          // The firmware keys book caches, reading progress included, by mtime.
+          FS.utime(dest, change.mtime, change.mtime);
+        } else {
+          FS.unlink(dest);
+        }
       } catch (e) {
         console.error('simulator: could not undo ' + change.path, e);
       }
