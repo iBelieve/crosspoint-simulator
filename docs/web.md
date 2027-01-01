@@ -55,6 +55,22 @@ Cross-Origin-Embedder-Policy: require-corp
   left side, Power and Down on the right side. Each sends the same key event
   as the keyboard. Profiles with other keys
   (Home, a slide switch) need the keyboard for those.
+- **Adding files.** "Add files to SD card" on the page, or dropping files
+  on it, copies them onto the card: an EPUB with
+  `META-INF/crosspoint-bible.txt` goes to `/Bibles`, everything else to
+  `/Books`. An existing file is replaced only after asking, by writing a
+  `.part` file and renaming it, as firmware uploads do. Close a book before
+  replacing it: the EPUB reader reopens the file by path for each chapter
+  it lays out, so an open book would mix the old and new files. Adding a file creates `/.crosspoint/library.dirty` so the
+  firmware rebuilds its library index. A replaced book keeps any cache the
+  firmware keys by path alone (XTC). The files stay in the browser's
+  IndexedDB with the rest of the card; nothing is uploaded, and the page
+  says when a file could not be read or the card could not be saved. When
+  IndexedDB refuses the save after an add for space, the add is undone (new
+  files removed, replaced ones restored), because IDBFS saves in one
+  transaction and a file that does not fit would block every later save. A wake reload waits for an add
+  in progress. The firmware clears `library.dirty` only when a rebuild ends,
+  so a book added during a rebuild can miss the Library until the next change.
 - **Seed files.** A `files.json` next to the page lists files, relative to
   the page, to copy onto the SD card when they are missing, for example
   `["books/sample.epub"]`.
